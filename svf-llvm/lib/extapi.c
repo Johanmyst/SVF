@@ -1408,14 +1408,9 @@ char *Perl_safesysrealloc(void *ptr, unsigned long size)
 }
 
 // SPEC BZip allocators
-__attribute__((annotate("ALLOC_HEAP_RET"), annotate("AllocSize:Arg0")))
-void *default_bzalloc(unsigned long size)
-{
-    return NULL;
-}
-
-__attribute__((annotate("ALLOC_HEAP_RET"), annotate("AllocSize:Arg0")))
-void *bzalloc(unsigned long size)
+// bzlib.c: static void *default_bzalloc(void *opaque, Int32 items, Int32 size)
+__attribute__((annotate("ALLOC_HEAP_RET"), annotate("AllocSize:Arg1*Arg2")))
+void *default_bzalloc(void *opaque, int items, int size)
 {
     return NULL;
 }
@@ -1434,8 +1429,9 @@ void *aom_calloc(size_t nmemb, size_t size)
     return NULL;
 }
 
-__attribute__((annotate("ALLOC_HEAP_RET"), annotate("AllocSize:Arg0*Arg1")))
-void *aom_memalign(size_t nmemb, size_t size)
+// aom_memalign(alignment, size) -- the object is `size` bytes; Arg0 is the alignment
+__attribute__((annotate("ALLOC_HEAP_RET"), annotate("AllocSize:Arg1")))
+void *aom_memalign(size_t align, size_t size)
 {
     return NULL;
 }
@@ -1458,13 +1454,19 @@ unsigned char *my_malloc(size_t size)
     return NULL;
 }
 
-__attribute__((annotate("ALLOC_HEAP_RET"), annotate("AllocSize:Arg0")))
+__attribute__((annotate("ALLOC_HEAP_RET"), annotate("AllocSize:Arg1")))
 void *dav1d_malloc(int type, size_t size)
 {
     return NULL;
 }
 
-__attribute__((annotate("ALLOC_HEAP_RET"), annotate("AllocSize:Arg0")))
+// NOTE: this is dav1d >= 1.3's signature, matching src/Handlers.cpp's registration -- the two files
+// must agree, since a mismatch means the pass rewrites a call SVF modelled differently. Every dav1d
+// version in the ARVO corpus instead ships the older
+// `static inline void *dav1d_alloc_aligned(size_t sz, size_t align)` (src/mem.h), which is inlined
+// away at LTO and so never reaches either mechanism; only the inner posix_memalign is seen. If the
+// corpus is ever moved to a newer dav1d, re-check this against src/mem.h before trusting it.
+__attribute__((annotate("ALLOC_HEAP_RET"), annotate("AllocSize:Arg1")))
 void *dav1d_alloc_aligned(int type, size_t size, size_t align)
 {
     return NULL;
@@ -1500,7 +1502,7 @@ void *av_calloc(size_t nmemb, size_t size)
     return NULL;
 }
 
-__attribute__((annotate("ALLOC_HEAP_RET"), annotate("AllocSize:Arg0")))
+__attribute__((annotate("ALLOC_HEAP_RET"), annotate("AllocSize:Arg1")))
 void *av_memdup(const void *p, size_t size)
 {
     return NULL;
@@ -1524,7 +1526,7 @@ void *MagickMalloc(const size_t size)
     return NULL;
 }
 
-__attribute__((annotate("ALLOC_HEAP_RET"), annotate("AllocSize:Arg0")))
+__attribute__((annotate("ALLOC_HEAP_RET"), annotate("AllocSize:Arg1")))
 void *MagickMallocAligned(const size_t align, const size_t size)
 {
     return NULL;
@@ -1609,26 +1611,48 @@ void *ZSTD_customCalloc(size_t size, struct _ZSTD_customMem mem)
     return NULL;
 }
 
-__attribute__((annotate("ALLOC_HEAP_RET"), annotate("AllocSize:Arg0")))
-void *_ZN6LibRaw6mallocEm(size_t size)
+// NOTE: LibRaw::malloc and libraw_memmgr::malloc are non-static C++ member functions, so every call
+// site passes an implicit `this` as argument 0 -- SymbolTableBuilder reads AllocSize:ArgN off the
+// *call site* (`callInst->getArgOperand(argIndex)`), not off the declaration below. The size is
+// therefore Arg1/Arg2, and the declarations carry an explicit `self` so their arity matches reality.
+__attribute__((annotate("ALLOC_HEAP_RET"), annotate("AllocSize:Arg1")))
+void *_ZN6LibRaw6mallocEm(void *self, size_t size)
 {
     return NULL;
 }
 
+__attribute__((annotate("ALLOC_HEAP_RET"), annotate("AllocSize:Arg1*Arg2")))
+void *_ZN6LibRaw6callocEmm(void *self, size_t nmemb, size_t size)
+{
+    return NULL;
+}
+
+__attribute__((annotate("ALLOC_HEAP_RET"), annotate("AllocSize:Arg1")))
+void *_ZN13libraw_memmgr6mallocEm(void *self, size_t size)
+{
+    return NULL;
+}
+
+__attribute__((annotate("ALLOC_HEAP_RET"), annotate("AllocSize:Arg1*Arg2")))
+void *_ZN13libraw_memmgr6callocEmm(void *self, size_t nmemb, size_t size)
+{
+    return NULL;
+}
+
+// flac: the only two non-inline allocation wrappers. Everything else in include/share/alloc.h is
+// `static inline` and collapses onto the inner malloc/realloc at LTO, so it needs no entry here.
+// src/share/grabbag/alloc.c: void *safe_malloc_mul_2op_(size_t size1, size_t size2)
 __attribute__((annotate("ALLOC_HEAP_RET"), annotate("AllocSize:Arg0*Arg1")))
-void *_ZN6LibRaw6callocEmm(size_t nmemb, size_t size)
+void *safe_malloc_mul_2op_(size_t size1, size_t size2)
 {
     return NULL;
 }
 
+// src/libFLAC/memory.c: void *FLAC__memory_alloc_aligned(size_t bytes, void **aligned_address)
+// Returns the malloc base (which is what gets tracked) and additionally writes an aligned interior
+// pointer into *aligned_address; that interior pointer is up to 31 bytes past the base.
 __attribute__((annotate("ALLOC_HEAP_RET"), annotate("AllocSize:Arg0")))
-void *_ZN13libraw_memmgr6mallocEm(size_t size)
-{
-    return NULL;
-}
-
-__attribute__((annotate("ALLOC_HEAP_RET"), annotate("AllocSize:Arg0*Arg1")))
-void *_ZN13libraw_memmgr6callocEmm(size_t nmemb, size_t size)
+void *FLAC__memory_alloc_aligned(size_t bytes, void **aligned_address)
 {
     return NULL;
 }
@@ -1759,14 +1783,14 @@ void *xmlMemoryReallocLoc(void *ptr, const size_t size, const char *file, int li
     return NULL;
 }
 
-__attribute__((annotate("REALLOC_HEAP_RET"), annotate("AllocSize:Arg1")))
-void *_ZN6LibRaw7reallocEPvm(void *ptr, size_t size)
+__attribute__((annotate("REALLOC_HEAP_RET"), annotate("AllocSize:Arg2")))
+void *_ZN6LibRaw7reallocEPvm(void *self, void *ptr, size_t size)
 {
     return NULL;
 }
 
-__attribute__((annotate("REALLOC_HEAP_RET"), annotate("AllocSize:Arg1")))
-void *_ZN13libraw_memmgr7reallocEPvm(void *ptr, size_t size)
+__attribute__((annotate("REALLOC_HEAP_RET"), annotate("AllocSize:Arg2")))
+void *_ZN13libraw_memmgr7reallocEPvm(void *self, void *ptr, size_t size)
 {
     return NULL;
 }
