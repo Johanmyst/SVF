@@ -164,7 +164,8 @@ const Type *ObjTypeInference::inferObjType(const Value *var)
 
                         if (var == dst) return inferPointsToType(src);
                         else if (var == src) return inferPointsToType(dst);
-                        else ABORT_MSG("invalid memcpy call");
+                        // var is a non-copied operand (e.g. iconv's cd or a length
+                        // pointer); this use carries no type information -- skip it
                     }
             }
         }
